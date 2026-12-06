@@ -223,16 +223,19 @@ export default async function handler(req, res) {
     const body = req.body ?? {};
     if (operation === 'create') return res.json(await create(body, receivedAt));
     const code = isRead ? req.query.room : body.room;
-    if (typeof code !== 'string' || !/^\d{6}$/.test(code)) fail(400, '6자리 게임방 코드를 확인하세요.');
-    const path = pathFor(code);
+    if (!(operation === 'qr' && code == null) && (typeof code !== 'string' || !/^\d{6}$/.test(code))) {
+      fail(400, '6자리 게임방 코드를 확인하세요.');
+    }
     if (operation === 'qr') {
       const host = req.headers.host;
       if (!host || !/^[a-z0-9.-]+(?::\d{1,5})?$/i.test(host)) fail(400, '사이트 주소를 확인하세요.');
       const scheme = req.headers['x-forwarded-proto'] === 'http' ? 'http' : 'https';
-      const png = await QRCode.toBuffer(`${scheme}://${host}/join?room=${code}`, { width: 320, margin: 4 });
+      const joinUrl = `${scheme}://${host}/join${code ? `?room=${code}` : ''}`;
+      const png = await QRCode.toBuffer(joinUrl, { width: 320, margin: 4 });
       res.setHeader('Content-Type', 'image/png');
       return res.end(png);
     }
+    const path = pathFor(code);
     const joinToken = operation === 'join' ? randomUUID() : null;
     for (let attempt = 0; attempt < 42; attempt++) {
       const entry = await read(path);
