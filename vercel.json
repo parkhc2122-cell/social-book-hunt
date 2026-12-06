@@ -1,0 +1,32 @@
+{
+  "framework": null,
+  "regions": [
+    "icn1"
+  ],
+  "rewrites": [
+    {
+      "source": "/join",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/api/:operation(info|state|create|join|action|submit|qr)",
+      "destination": "/api/room?operation=:operation"
+    }
+  ],
+  "functions": {
+    "api/room.js": {
+      "maxDuration": 60
+    }
+  },
+  "headers": [
+    {
+      "source": "/:path*",
+      "headers": [
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        }
+      ]
+    }
+  ]
+}
