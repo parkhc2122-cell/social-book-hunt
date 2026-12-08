@@ -1,34 +1,34 @@
 import { createHash, randomInt, randomUUID } from 'node:crypto';
-import { BlobPreconditionFailedError, get, put } from '@vercel/blob';
 import QRCode from 'qrcode';
 
 const MAX_PLAYERS = 30;
 const MAX_AGE = 24 * 60 * 60 * 1000;
-const privateBlob = { access: 'private' };
+const storageUrl = process.env.ROOM_STORAGE_URL;
+const storageToken = process.env.ROOM_STORAGE_TOKEN;
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const hash = token => createHash('sha256').update(token).digest('hex');
 const validToken = token => typeof token === 'string' && /^[a-zA-Z0-9-]{24,80}$/.test(token);
 const pathFor = (code, file = 'room') => `social-book-hunt/${code}/${file}.json`;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-async function read(path, useCache = false) {
-  const blob = await get(path, { ...privateBlob, useCache, headers: { 'Accept-Encoding': 'identity' } });
-  if (blob?.statusCode === 200) {
-    return { value: await new Response(blob.stream).json(), etag: blob.blob.etag };
-  }
+async function storage(body) {
+  if (!storageUrl || !storageToken) throw new Error('Room storage is not configured');
+  const response = await fetch(storageUrl, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${storageToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) throw new Error(`Room storage request failed (${response.status})`);
+  return response.json();
 }
 
-async function write(path, value, etag) {
-  try {
-    await put(path, JSON.stringify(value), {
-      ...privateBlob, addRandomSuffix: false, contentType: 'application/json',
-      ...(etag ? { allowOverwrite: true, ifMatch: etag } : { allowOverwrite: false }),
-    });
-    return true;
-  } catch (error) {
-    if (error instanceof BlobPreconditionFailedError || (!etag && /already exists/i.test(error.message))) return false;
-    throw error;
-  }
+function read(path) {
+  return storage({ action: 'read', path });
+}
+
+async function write(path, value, revision) {
+  return (await storage({ action: 'update', path, value, revision })).saved;
 }
 
 function questionSet(body) {
@@ -114,7 +114,7 @@ async function start(room, now) {
     room.phase = 'finished';
     return;
   }
-  const bank = await read(pathFor(room.code, 'questions'), true);
+  const bank = await read(pathFor(room.code, 'questions'));
   if (!bank) fail(503, '문제를 불러오지 못했습니다.');
   room.previous = room.index < 0 ? {} : Object.fromEntries(ranking(room).map(p => [p.id, p.rank]));
   room.question = bank.value[++room.index];
@@ -207,7 +207,10 @@ async function create(body, now) {
       settings, total: bank.length, index: -1, phase: 'lobby', start: 0, end: 0,
       pausedAt: null, previous: {}, players: [], question: null,
     };
-    if (await write(pathFor(code, 'questions'), bank) && await write(pathFor(code), room)) return view(room, Date.now());
+    const { saved } = await storage({
+      action: 'create', roomPath: pathFor(code), room, questionsPath: pathFor(code, 'questions'), questions: bank,
+    });
+    if (saved) return view(room, Date.now());
   }
   fail(503, '게임방을 만들 수 없습니다. 잠시 후 다시 시도하세요.');
 }
@@ -217,7 +220,7 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   try {
     const { operation } = req.query;
-    if (operation === 'info' && req.method === 'GET') return res.json({ online: Boolean(process.env.BLOB_READ_WRITE_TOKEN), qr: true });
+    if (operation === 'info' && req.method === 'GET') return res.json({ online: Boolean(storageUrl && storageToken), qr: true });
     const isRead = ['state', 'qr'].includes(operation);
     if (req.method !== (isRead ? 'GET' : 'POST')) fail(405, '지원하지 않는 요청입니다.');
     const body = req.body ?? {};
@@ -255,7 +258,7 @@ export default async function handler(req, res) {
       else if (operation === 'submit') result = submit(room, body, receivedAt);
       else if (operation === 'action') result = await action(room, body, receivedAt);
       else fail(404, '지원하지 않는 주소입니다.');
-      if (await write(path, result.deleted ? { deleted: true } : room, entry.etag)) return res.json(result);
+      if (await write(path, result.deleted ? { deleted: true } : room, entry.revision)) return res.json(result);
       await delay(20 + Math.random() * Math.min(180, 20 * (attempt + 1)));
     }
     fail(503, '접속이 몰렸습니다. 잠시 후 다시 시도하세요.');

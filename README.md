@@ -10,4 +10,6 @@
 
 ## 배포
 
-GitHub 저장소를 Vercel에 연결하고 프로젝트에 비공개 Vercel Blob 저장소를 연결합니다. `BLOB_READ_WRITE_TOKEN`이 연결된 상태에서 프로덕션을 배포합니다. `/api/info`에서 `online`이 `true`인지 확인할 수 있습니다.
+Supabase 프로젝트에서 `supabase/room-storage.sql`로 방 저장 테이블을 준비합니다. 서버끼리 공유하는 임의의 32바이트 토큰을 Base64로 변환해 Vercel의 비밀 환경 변수 `ROOM_STORAGE_TOKEN`에 저장합니다. 해당 Base64 문자열의 SHA-256 해시(소문자 16진수)를 Edge Function의 `ROOM_STORAGE_TOKEN_HASH` 환경 변수에 넣거나 배포할 소스의 `__TOKEN_HASH__` 자리에 넣습니다.
+
+`supabase/room-storage.ts`를 `room-storage` 함수로 배포하고, 함수 주소를 Vercel의 `ROOM_STORAGE_URL`에 설정합니다. 이 함수는 자체 토큰을 검증하므로 Supabase의 함수 JWT 검증 옵션은 끕니다. 이후 Vercel 프로덕션을 배포하고 방 생성, 학생 입장, 정답 제출을 확인합니다.
