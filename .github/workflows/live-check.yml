@@ -1,0 +1,23 @@
+name: Live classroom check
+on:
+  schedule:
+    - cron: '17 8,12 * * 1-5'
+      timezone: Asia/Seoul
+  deployment_status:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/live-check.yml'
+      - 'scripts/check-live.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.event_name != 'deployment_status' || (github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/check-live.mjs
